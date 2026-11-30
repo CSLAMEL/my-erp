@@ -2,17 +2,21 @@
 
 import { useState } from "react";
 import { parseFile } from "@/lib/parse";
-import type { LearnedRules } from "@/lib/classify";
+import type { ClassifyContext } from "@/lib/classify";
 import type { Transaction } from "@/lib/types";
 
 export default function Upload({
-  learned,
+  ctx,
+  ownNames,
+  onChangeOwnNames,
   onImport,
   onLoadSample,
   onClear,
   hasData,
 }: {
-  learned: LearnedRules;
+  ctx: ClassifyContext;
+  ownNames: string[];
+  onChangeOwnNames: (names: string[]) => void;
   onImport: (txs: Transaction[]) => number;
   onLoadSample: () => void;
   onClear: () => void;
@@ -21,13 +25,14 @@ export default function Upload({
   const [messages, setMessages] = useState<{ ok: boolean; text: string }[]>([]);
   const [busy, setBusy] = useState(false);
   const [drag, setDrag] = useState(false);
+  const [namesText, setNamesText] = useState(ownNames.join(", "));
 
   async function handle(files: FileList | null) {
     if (!files?.length) return;
     setBusy(true);
     const out: { ok: boolean; text: string }[] = [];
     for (const f of Array.from(files)) {
-      const r = await parseFile(f, learned);
+      const r = await parseFile(f, ctx);
       if (r.error || r.transactions.length === 0) {
         out.push({ ok: false, text: `${f.name}: ${r.error ?? "읽을 수 있는 거래가 없습니다."}` });
       } else {
@@ -43,6 +48,28 @@ export default function Upload({
 
   return (
     <div className="space-y-5">
+      <div className="rounded-xl border border-gray-200 bg-white p-5">
+        <label className="block text-sm font-semibold" htmlFor="own-names">우리 회사·대표자 이름</label>
+        <p className="mt-1 text-xs text-gray-500">
+          이 이름과 주고받은 돈은 내 계좌끼리 옮긴 것으로 보고 수입·지출에서 뺍니다. 여러 개는 쉼표로 구분하세요.
+        </p>
+        <div className="mt-2 flex gap-2">
+          <input
+            id="own-names"
+            className="min-w-0 flex-1 rounded-md border border-gray-300 px-3 py-1.5 text-sm"
+            placeholder="예: 코리아엔터(주), 홍길동"
+            value={namesText}
+            onChange={(e) => setNamesText(e.target.value)}
+          />
+          <button
+            onClick={() => onChangeOwnNames(namesText.split(",").map((s) => s.trim()).filter(Boolean))}
+            className="shrink-0 rounded-md bg-gray-900 px-3 py-1.5 text-sm text-white hover:bg-gray-700"
+          >
+            저장
+          </button>
+        </div>
+      </div>
+
       <label
         onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
         onDragLeave={() => setDrag(false)}

@@ -1,11 +1,11 @@
 import * as XLSX from "xlsx";
 import type { Direction, Source, Transaction } from "./types";
-import { classify, type LearnedRules } from "./classify";
+import { classify, type ClassifyContext } from "./classify";
 
 // 은행·카드사마다 열 이름이 달라서, 아래 후보 중 하나라도 포함하면 그 열로 본다.
 const COLS = {
   date: ["거래일시", "거래일자", "거래일", "이용일자", "이용일시", "이용일", "승인일자", "승인일시", "승인일", "매출일", "일자", "날짜"],
-  desc: ["적요", "거래내용", "기재내용", "내용", "가맹점명", "이용가맹점", "가맹점", "이용하신곳", "이용처", "받는분", "보낸분", "거래처", "메모"],
+  desc: ["적요", "거래내용", "기재내용", "내용", "가맹점명", "이용가맹점", "가맹점", "이용하신곳", "이용처", "받는분", "보낸분", "거래처", "메모", "통장표시", "예금주명", "의뢰인", "수취인"],
   in: ["입금액", "입금", "맡기신금액", "맡기신"],
   out: ["출금액", "출금", "찾으신금액", "찾으신", "지급액"],
   amount: ["이용금액", "승인금액", "결제금액", "매출금액", "거래금액", "금액"],
@@ -76,6 +76,15 @@ function toDate(v: unknown): string | null {
   return null;
 }
 
+function toTime(v: unknown): string | undefined {
+  if (v instanceof Date && !isNaN(v.getTime())) {
+    const t = `${pad(v.getHours())}:${pad(v.getMinutes())}:${pad(v.getSeconds())}`;
+    return t === "00:00:00" ? undefined : t;
+  }
+  const m = String(v ?? "").match(/(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+  return m ? `${pad(+m[1])}:${m[2]}:${m[3] ?? "00"}` : undefined;
+}
+
 export interface ParseResult {
   transactions: Transaction[];
   source: Source | null;
@@ -83,7 +92,7 @@ export interface ParseResult {
   error?: string;
 }
 
-export function parseRows(rows: unknown[][], fileName: string, learned: LearnedRules): ParseResult {
+export function parseRows(rows: unknown[][], fileName: string, ctx: ClassifyContext): ParseResult {
   // 상단의 계좌정보·제목 줄을 건너뛰고 열 이름이 있는 줄을 찾는다.
   let headerIdx = -1;
   let cols: Columns = { desc: [] };
@@ -137,11 +146,17 @@ export function parseRows(rows: unknown[][], fileName: string, learned: LearnedR
       const cancel = [cols.cancel, cols.kind].map((i) => (i !== undefined ? norm(row[i]) : "")).join("");
       if (!isBank && cancel.includes("취소") && amount > 0) amount = -amount;
     }
+    // 통장에 찍힌 체크카드 취소 입금은 수입이 아니라 지출을 되돌린 것
+    if (isBank && direction === "in" && cols.kind !== undefined && norm(row[cols.kind]).includes("취소")) {
+      direction = "out";
+      amount = -amount;
+    }
     if (amount === 0) continue;
+    const time = toTime(row[cols.date!]);
 
     const description = cols.desc
       .map((i) => String(row[i] ?? "").trim())
-      .filter((v, i, arr) => v && arr.indexOf(v) === i)
+      .filter((v, i, arr) => v && arr.findIndex((w) => w.normalize("NFKC") === v.normalize("NFKC")) === i)
       .join(" ");
     const balance = cols.balance !== undefined ? toNumber(row[cols.balance]) : undefined;
 
@@ -153,13 +168,14 @@ export function parseRows(rows: unknown[][], fileName: string, learned: LearnedR
     transactions.push({
       id: `${base}#${n}`,
       date,
+      time,
       description: description || "(내용 없음)",
       amount,
       direction,
       balance,
       source,
       sourceName: fileName.replace(/\.(xlsx?|csv)$/i, ""),
-      account: classify({ description, direction }, learned),
+      account: classify({ description, direction }, ctx),
       autoClassified: true,
     });
   }
@@ -167,7 +183,7 @@ export function parseRows(rows: unknown[][], fileName: string, learned: LearnedR
   return { transactions, source, rowsRead: transactions.length };
 }
 
-export async function parseFile(file: File, learned: LearnedRules): Promise<ParseResult> {
+export async function parseFile(file: File, ctx: ClassifyContext): Promise<ParseResult> {
   const buf = await file.arrayBuffer();
   let wb: XLSX.WorkBook;
   try {
@@ -179,7 +195,7 @@ export async function parseFile(file: File, learned: LearnedRules): Promise<Pars
   let last: ParseResult | null = null;
   for (const name of wb.SheetNames) {
     const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[name], { header: 1, raw: true, defval: "" });
-    last = parseRows(rows, file.name, learned);
+    last = parseRows(rows, file.name, ctx);
     if (last.transactions.length > 0) return last;
   }
   return last ?? { transactions: [], source: null, rowsRead: 0, error: "빈 파일입니다." };

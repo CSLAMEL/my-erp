@@ -26,3 +26,7 @@ export const loadTransactions = () => load<Transaction[]>(TX_KEY, []);
 export const saveTransactions = (t: Transaction[]) => save(TX_KEY, t);
 export const loadLearned = () => load<LearnedRules>(RULE_KEY, {});
 export const saveLearned = (r: LearnedRules) => save(RULE_KEY, r);
+
+const OWN_KEY = "myerp.ownNames.v1";
+export const loadOwnNames = () => load<string[]>(OWN_KEY, []);
+export const saveOwnNames = (n: string[]) => save(OWN_KEY, n);

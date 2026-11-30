@@ -4,9 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import Dashboard from "@/components/Dashboard";
 import TransactionList from "@/components/TransactionList";
 import Upload from "@/components/Upload";
-import { normalizeDescription, type LearnedRules } from "@/lib/classify";
+import { classify, normalizeDescription, type LearnedRules } from "@/lib/classify";
 import { sampleTransactions } from "@/lib/sample";
-import { loadLearned, loadTransactions, saveLearned, saveTransactions } from "@/lib/storage";
+import { loadLearned, loadOwnNames, loadTransactions, saveLearned, saveOwnNames, saveTransactions } from "@/lib/storage";
 import type { Transaction } from "@/lib/types";
 
 type Tab = "dashboard" | "transactions" | "upload";
@@ -14,6 +14,7 @@ type Tab = "dashboard" | "transactions" | "upload";
 export default function Home() {
   const [txs, setTxs] = useState<Transaction[]>([]);
   const [learned, setLearned] = useState<LearnedRules>({});
+  const [ownNames, setOwnNames] = useState<string[]>([]);
   const [tab, setTab] = useState<Tab>("dashboard");
   const [onlyUnclassified, setOnlyUnclassified] = useState(false);
   const [ready, setReady] = useState(false);
@@ -24,6 +25,7 @@ export default function Home() {
     txsRef.current = stored;
     setTxs(stored);
     setLearned(loadLearned());
+    setOwnNames(loadOwnNames());
     if (stored.length === 0) setTab("upload");
     setReady(true);
   }, []);
@@ -40,6 +42,17 @@ export default function Home() {
     const fresh = incoming.filter((t) => !ids.has(t.id));
     update([...txsRef.current, ...fresh]);
     return fresh.length;
+  }
+
+  function changeOwnNames(names: string[]) {
+    setOwnNames(names);
+    saveOwnNames(names);
+    // 직접 고친 거래는 그대로 두고, 자동 분류된 거래만 다시 분류한다
+    update(
+      txsRef.current.map((t) =>
+        t.autoClassified ? { ...t, account: classify(t, { learned, ownNames: names }) } : t,
+      ),
+    );
   }
 
   function changeAccount(target: Transaction, account: string) {
@@ -90,7 +103,9 @@ export default function Home() {
         <TransactionList key={String(onlyUnclassified)} txs={txs} initialOnlyUnclassified={onlyUnclassified} onChangeAccount={changeAccount} />
       ) : (
         <Upload
-          learned={learned}
+          ctx={{ learned, ownNames }}
+          ownNames={ownNames}
+          onChangeOwnNames={changeOwnNames}
           hasData={txs.length > 0}
           onImport={importTxs}
           onLoadSample={() => { update(sampleTransactions()); setTab("dashboard"); }}

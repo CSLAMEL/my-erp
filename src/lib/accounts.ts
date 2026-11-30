@@ -28,6 +28,7 @@ export const ACCOUNTS: { name: string; kind: AccountKind }[] = [
   { name: "미분류", kind: "expense" },
   { name: "카드대금결제", kind: "transfer" },
   { name: "내부이체", kind: "transfer" },
+  { name: "차입금·대여금", kind: "transfer" },
 ];
 
 const KIND = new Map(ACCOUNTS.map((a) => [a.name, a.kind]));

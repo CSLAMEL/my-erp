@@ -4,6 +4,7 @@ export type Direction = "in" | "out";
 export interface Transaction {
   id: string;
   date: string; // YYYY-MM-DD
+  time?: string; // HH:MM:SS (있을 때만)
   description: string; // 적요·거래내용·가맹점명
   amount: number; // 양수. 카드 취소 건만 음수
   direction: Direction; // in = 입금, out = 출금

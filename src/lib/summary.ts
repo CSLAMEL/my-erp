@@ -48,7 +48,8 @@ export function latestBalance(txs: Transaction[]): number | null {
   for (const t of txs) {
     if (t.source !== "bank" || t.balance === undefined) continue;
     const cur = latest.get(t.sourceName);
-    if (!cur || t.date > cur.date) latest.set(t.sourceName, t);
+    const at = `${t.date} ${t.time ?? ""}`;
+    if (!cur || at > `${cur.date} ${cur.time ?? ""}`) latest.set(t.sourceName, t);
   }
   if (latest.size === 0) return null;
   return [...latest.values()].reduce((s, t) => s + (t.balance ?? 0), 0);
