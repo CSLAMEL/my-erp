@@ -1,13 +1,23 @@
 @import "tailwindcss";
 
-:root {
-  --background: #f6f7f9;
-  --foreground: #1a1d23;
+@theme {
+  --color-brand-950: #102c25;
+  --color-brand-900: #173d34;
+  --color-brand-800: #245844;
+  --color-brand-700: #386653;
+  --color-brand-600: #4d7d69;
+  --color-brand-200: #c6d9cf;
+  --color-brand-100: #e3ede7;
+  --color-brand-50: #f3f6f4;
+  --color-ink: #203b32;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
-    "Pretendard", "Malgun Gothic", "Noto Sans KR", sans-serif;
+  background: #f4f6f5;
+  color: var(--color-ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Malgun Gothic", "Noto Sans KR", sans-serif;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
 }

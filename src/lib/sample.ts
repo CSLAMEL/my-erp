@@ -1,8 +1,9 @@
-import { classify } from "./classify";
-import type { Direction, Source, Transaction } from "./types";
+import { toTransactions } from "./parse";
+import type { Client, ClientData, Direction, Source } from "./types";
+import { emptyClientData } from "./types";
 
-// 화면을 미리 볼 수 있는 가짜 데이터 (소형 엔터테인먼트사 가정)
-type Row = [day: number, desc: string, amount: number, dir: Direction, src: Source];
+// 화면을 미리 볼 수 있는 가상 업체 (소형 엔터테인먼트사)
+type Row = [day: number, party: string, amount: number, dir: Direction, src: Source];
 
 const MONTHLY: Row[] = [
   [3, "한국음악저작권협회", 1_850_000, "in", "bank"],
@@ -31,31 +32,52 @@ const MONTHLY: Row[] = [
   [27, "한빛상사", 450_000, "out", "card"],
 ];
 
-export function sampleTransactions(): Transaction[] {
-  const months = ["2026-08", "2026-09", "2026-10", "2026-11"];
-  const out: Transaction[] = [];
+export function sampleClient(id: string): { client: Client; data: ClientData } {
+  const client: Client = {
+    id,
+    name: "가상엔터 (예시)",
+    bizNo: "000-00-00000",
+    ceo: "홍길동",
+    entity: "법인",
+    taxType: "일반과세",
+    industry: "엔터테인먼트",
+    aliases: [],
+    memo: "화면 확인용 가상 업체입니다.",
+    createdAt: new Date().toISOString(),
+  };
+  const now = new Date();
+  const months = [3, 2, 1, 0].map((back) => {
+    const d = new Date(now.getFullYear(), now.getMonth() - back, 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  });
   let balance = 32_000_000;
-  months.forEach((m, mi) => {
+  const parsed = months.flatMap((m, mi) => {
     const rows = [...MONTHLY];
     if (mi === 1) rows.push([22, "OO페스티벌 공연료", 8_000_000, "in", "bank"]);
     if (mi === 2) rows.push([17, "뮤직비디오 제작 선금", 6_500_000, "out", "bank"]);
     rows.sort((a, b) => a[0] - b[0]);
-    rows.forEach(([day, desc, base, dir, src], i) => {
+    return rows.map(([day, party, base, dir, src], i) => {
       const amount = Math.round((base * (0.85 + ((i * 7 + mi * 13) % 30) / 100)) / 100) * 100;
       if (src === "bank") balance += dir === "in" ? amount : -amount;
-      out.push({
+      return {
         id: `sample|${m}|${i}`,
         date: `${m}-${String(day).padStart(2, "0")}`,
-        description: desc,
+        time: `${String(9 + (i % 9)).padStart(2, "0")}:00:00`,
+        description: party,
+        counterparty: party,
         amount,
         direction: dir,
         balance: src === "bank" ? balance : undefined,
         source: src,
-        sourceName: src === "bank" ? "예시 사업자통장" : "예시 법인카드",
-        account: classify({ description: desc, direction: dir }),
-        autoClassified: true,
-      });
+        sourceName: src === "bank" ? "계좌 000-000000-00-000" : "카드 0000",
+      };
     });
   });
-  return out;
+  const data = emptyClientData();
+  // 지난달까지는 승인된 상태, 이번 달은 검토 전 상태로 둔다
+  data.transactions = toTransactions(parsed, { client }).map((t) =>
+    t.status === "auto" && !t.date.startsWith(months[3]) ? { ...t, status: "approved" as const } : t,
+  );
+  data.sourceLabels = { "계좌 000-000000-00-000": "예시은행 사업자통장", "카드 0000": "예시 법인카드" };
+  return { client, data };
 }

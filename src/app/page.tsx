@@ -1,117 +1,128 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Bookkeeping from "@/components/Bookkeeping";
+import ClientInfo from "@/components/ClientInfo";
+import ClientsOverview from "@/components/ClientsOverview";
+import Closing from "@/components/Closing";
+import Collect from "@/components/Collect";
 import Dashboard from "@/components/Dashboard";
-import TransactionList from "@/components/TransactionList";
-import Upload from "@/components/Upload";
-import { classify, normalizeDescription, type LearnedRules } from "@/lib/classify";
-import { sampleTransactions } from "@/lib/sample";
-import { loadLearned, loadOwnNames, loadTransactions, saveLearned, saveOwnNames, saveTransactions } from "@/lib/storage";
-import type { Transaction } from "@/lib/types";
+import Journal from "@/components/Journal";
+import Partners from "@/components/Partners";
+import type { PageId, PageProps } from "@/components/props";
+import Settings from "@/components/Settings";
+import TrialBalance from "@/components/TrialBalance";
+import { thisMonth } from "@/lib/format";
+import { useErp } from "@/lib/store";
+import { emptyClientData } from "@/lib/types";
 
-type Tab = "dashboard" | "transactions" | "upload";
+const CLIENT_MENUS: { id: PageId; label: string; render: (p: PageProps) => React.ReactNode }[] = [
+  { id: "dashboard", label: "대시보드", render: (p) => <Dashboard {...p} /> },
+  { id: "collect", label: "자료 수집", render: (p) => <Collect {...p} /> },
+  { id: "bookkeeping", label: "자동기장", render: (p) => <Bookkeeping {...p} /> },
+  { id: "journal", label: "일반전표", render: (p) => <Journal {...p} /> },
+  { id: "partners", label: "거래처원장", render: (p) => <Partners {...p} /> },
+  { id: "trial", label: "합계잔액시산표", render: (p) => <TrialBalance {...p} /> },
+  { id: "closing", label: "월결산 관리", render: (p) => <Closing {...p} /> },
+  { id: "client", label: "업체 정보", render: (p) => <ClientInfo {...p} /> },
+];
+
+const LAST_KEY = "myerp.last.v2";
 
 export default function Home() {
-  const [txs, setTxs] = useState<Transaction[]>([]);
-  const [learned, setLearned] = useState<LearnedRules>({});
-  const [ownNames, setOwnNames] = useState<string[]>([]);
-  const [tab, setTab] = useState<Tab>("dashboard");
-  const [onlyUnclassified, setOnlyUnclassified] = useState(false);
-  const [ready, setReady] = useState(false);
-  const txsRef = useRef<Transaction[]>([]);
+  const erp = useErp();
+  const [page, setPage] = useState<PageId>("clients");
+  const [clientId, setClientId] = useState<string>("");
+  const [period, setPeriod] = useState(thisMonth());
+  const [menuOpen, setMenuOpen] = useState(false);
+  const restored = useRef(false);
 
+  // 마지막으로 보던 업체·화면을 기억한다 (편의 기능이라 실패해도 무시)
   useEffect(() => {
-    const stored = loadTransactions();
-    txsRef.current = stored;
-    setTxs(stored);
-    setLearned(loadLearned());
-    setOwnNames(loadOwnNames());
-    if (stored.length === 0) setTab("upload");
-    setReady(true);
-  }, []);
+    if (!erp.ready) return;
+    try {
+      const last = JSON.parse(localStorage.getItem(LAST_KEY) ?? "{}");
+      if (last.clientId && erp.clients.some((c) => c.id === last.clientId)) {
+        setClientId(last.clientId);
+        if (last.page) setPage(last.page);
+      }
+      if (last.period) setPeriod(last.period);
+    } catch {}
+    restored.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [erp.ready]);
+  useEffect(() => {
+    if (!restored.current) return;
+    try {
+      localStorage.setItem(LAST_KEY, JSON.stringify({ clientId, page, period }));
+    } catch {}
+  }, [clientId, page, period]);
 
-  function update(next: Transaction[]) {
-    txsRef.current = next;
-    setTxs(next);
-    saveTransactions(next);
-  }
+  const client = erp.clients.find((c) => c.id === clientId);
+  const go = (p: PageId) => {
+    setPage(p);
+    setMenuOpen(false);
+    window.scrollTo(0, 0);
+  };
+  const openClient = (id: string) => {
+    setClientId(id);
+    go("dashboard");
+  };
+  const effectivePage = !client && page !== "settings" ? "clients" : page;
 
-  function importTxs(incoming: Transaction[]): number {
-    // 여러 파일을 연달아 올릴 때도 최신 목록 기준으로 중복을 거르기 위해 ref 를 쓴다
-    const ids = new Set(txsRef.current.map((t) => t.id));
-    const fresh = incoming.filter((t) => !ids.has(t.id));
-    update([...txsRef.current, ...fresh]);
-    return fresh.length;
-  }
+  if (!erp.ready) return null;
 
-  function changeOwnNames(names: string[]) {
-    setOwnNames(names);
-    saveOwnNames(names);
-    // 직접 고친 거래는 그대로 두고, 자동 분류된 거래만 다시 분류한다
-    update(
-      txsRef.current.map((t) =>
-        t.autoClassified ? { ...t, account: classify(t, { learned, ownNames: names }) } : t,
-      ),
-    );
-  }
-
-  function changeAccount(target: Transaction, account: string) {
-    const key = normalizeDescription(target.description);
-    const nextLearned = { ...learned, [key]: account };
-    setLearned(nextLearned);
-    saveLearned(nextLearned);
-    update(
-      txsRef.current.map((t) => {
-        if (t.id === target.id) return { ...t, account, autoClassified: false };
-        // 같은 내용·같은 방향의 자동 분류 거래에도 적용
-        if (t.autoClassified && t.direction === target.direction && normalizeDescription(t.description) === key) {
-          return { ...t, account };
-        }
-        return t;
-      }),
-    );
-  }
-
-  const tabs: { id: Tab; label: string }[] = [
-    { id: "dashboard", label: "대시보드" },
-    { id: "transactions", label: "거래내역" },
-    { id: "upload", label: "파일 올리기" },
-  ];
+  const props: PageProps | null = client ? { erp, client, data: erp.data[client.id] ?? emptyClientData(), period, go } : null;
+  const navBtn = (id: PageId, label: string, disabled = false) => (
+    <button
+      key={id}
+      disabled={disabled}
+      onClick={() => go(id)}
+      className={`block w-full rounded-lg px-3 py-2 text-left text-sm disabled:opacity-35 ${effectivePage === id ? "bg-brand-700 text-white" : "text-brand-200 hover:bg-brand-800"}`}
+    >
+      {label}
+    </button>
+  );
 
   return (
-    <div className="mx-auto max-w-5xl px-4 pb-16">
-      <header className="flex flex-wrap items-center justify-between gap-3 py-5">
-        <h1 className="text-xl font-bold">마이 ERP</h1>
-        <nav className="flex gap-1 rounded-lg bg-gray-200/70 p-1">
-          {tabs.map((t) => (
-            <button
-              key={t.id}
-              onClick={() => { setOnlyUnclassified(false); setTab(t.id); }}
-              className={`rounded-md px-3 py-1.5 text-sm ${tab === t.id ? "bg-white font-semibold shadow-sm" : "text-gray-600 hover:text-gray-900"}`}
-            >
-              {t.label}
-            </button>
-          ))}
+    <div className="min-h-screen md:pl-56">
+      <aside className={`fixed inset-y-0 left-0 z-30 w-56 overflow-y-auto bg-brand-900 px-4 py-6 text-white transition-transform md:translate-x-0 ${menuOpen ? "translate-x-0" : "-translate-x-full"}`}>
+        <div className="px-2">
+          <div className="text-xl font-bold tracking-widest">MY ERP</div>
+          <div className="mt-0.5 text-[11px] tracking-wider text-brand-600">세무대리 기장 · PILOT</div>
+        </div>
+        <nav className="mt-8 space-y-1">
+          {navBtn("clients", "수임업체 현황")}
+          <div className="px-3 pb-1 pt-5 text-[11px] text-brand-600">{client ? client.name : "업체를 선택하세요"}</div>
+          {CLIENT_MENUS.map((m) => navBtn(m.id, m.label, !client))}
+          <div className="pt-5" />
+          {navBtn("settings", "환경 설정")}
         </nav>
+      </aside>
+      {menuOpen && <div className="fixed inset-0 z-20 bg-black/30 md:hidden" onClick={() => setMenuOpen(false)} />}
+
+      <header className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-[#dce5df] bg-[#f4f6f5]/95 px-4 py-3 backdrop-blur md:px-8">
+        <button className="rounded-lg border border-[#d6e0da] bg-white px-2.5 py-1.5 text-sm md:hidden" onClick={() => setMenuOpen(true)} aria-label="메뉴">☰</button>
+        <select
+          className="min-w-0 max-w-[55vw] rounded-lg border border-[#d6e0da] bg-white px-3 py-1.5 text-sm"
+          value={client?.id ?? ""}
+          onChange={(e) => (e.target.value ? openClient(e.target.value) : go("clients"))}
+        >
+          <option value="">업체 선택 ({erp.clients.length})</option>
+          {erp.clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+        <input type="month" className="rounded-lg border border-[#d6e0da] bg-white px-3 py-1.5 text-sm" value={period} onChange={(e) => e.target.value && setPeriod(e.target.value)} />
       </header>
 
-      {!ready ? null : txs.length === 0 && tab !== "upload" ? (
-        <p className="py-20 text-center text-gray-500">아직 거래가 없습니다. ‘파일 올리기’에서 엑셀 파일을 올려 주세요.</p>
-      ) : tab === "dashboard" ? (
-        <Dashboard txs={txs} onShowUnclassified={() => { setOnlyUnclassified(true); setTab("transactions"); }} />
-      ) : tab === "transactions" ? (
-        <TransactionList key={String(onlyUnclassified)} txs={txs} initialOnlyUnclassified={onlyUnclassified} onChangeAccount={changeAccount} />
-      ) : (
-        <Upload
-          ctx={{ learned, ownNames }}
-          ownNames={ownNames}
-          onChangeOwnNames={changeOwnNames}
-          hasData={txs.length > 0}
-          onImport={importTxs}
-          onLoadSample={() => { update(sampleTransactions()); setTab("dashboard"); }}
-          onClear={() => update([])}
-        />
-      )}
+      <main className="mx-auto max-w-6xl px-4 py-6 md:px-8">
+        {effectivePage === "settings" ? (
+          <Settings erp={erp} />
+        ) : effectivePage === "clients" || !props ? (
+          <ClientsOverview erp={erp} period={period} open={openClient} />
+        ) : (
+          CLIENT_MENUS.find((m) => m.id === effectivePage)?.render(props)
+        )}
+      </main>
     </div>
   );
 }
